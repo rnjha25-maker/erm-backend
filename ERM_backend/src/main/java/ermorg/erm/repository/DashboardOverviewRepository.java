@@ -29,7 +29,8 @@ public class DashboardOverviewRepository {
             WITH scoped AS (
                 SELECT DISTINCT r.id,r.organization_id,r.company_id,r.created_by_id,r.created_at risk_created_at,
                     r.risk_title,r.risk_category,r.risk_source,r.risk_status,r.risk_appetite_status,
-                    r.risk_acceptance_level,r.branch_id,r.business_function,r.owner_id
+                    r.risk_acceptance_level AS baseline_acceptance_level,r.risk_register_type,
+                    r.branch_id,r.business_function,r.owner_id
                 FROM risk r WHERE r.deleted=false AND r.created_at<:end
             """+f.sql()+"""
                 AND (UPPER(COALESCE(r.risk_status,''))<>'DRAFT'
@@ -64,7 +65,8 @@ public class DashboardOverviewRepository {
             )
             SELECT r.id,r.created_by_id,r.risk_created_at,r.company_id,c.name company_name,
                 r.risk_title,r.risk_category,r.risk_source,r.risk_status,r.risk_appetite_status AS baseline_appetite,
-                r.risk_acceptance_level,r.branch_id,r.business_function,r.owner_id,b.name branch_name,d.name department_name,
+                r.baseline_acceptance_level,r.risk_register_type,r.branch_id,r.business_function,r.owner_id,
+                b.name branch_name,d.name department_name,
                 CASE WHEN u.organization_id=r.organization_id OR ud.organization_id=r.organization_id
                     THEN COALESCE(NULLIF(TRIM(CONCAT_WS(' ',ud.first_name,ud.last_name)),''),u.email) END owner_name,
                 a.id assessment_id,a.risk_analysis_type,a.likelihood,a.gross_impact_score,a.risk_rating,a.risk_rating_score,
@@ -91,7 +93,7 @@ public class DashboardOverviewRepository {
         f.params().addValue("start",start.toString()).addValue("end",end.toString());
         return jdbc.queryForList("""
             SELECT m.id,m.erm_maturity_id,m.company_id,c.name company_name,d.id department_id,d.name department_name,
-                s.id score_id,s.marks_achieved
+                s.id score_id,s.assessment_area_id,s.assessment_area_name,s.marks_achieved
             FROM erm_maturity_assessments m
                 JOIN company c ON c.id=m.company_id AND c.organization_id=m.organization_id AND c.deleted=false
                 LEFT JOIN erm_maturity_department_ids md ON md.maturity_assessment_id=m.id AND md.department_id<>0
@@ -136,7 +138,8 @@ public class DashboardOverviewRepository {
                 JSON_UNQUOTE(JSON_EXTRACT(e.evaluation_values,'$.due_date')) AS due_date,
                 e.effective_date AS actual_date,
                 r.id risk_id,
-                r.risk_title AS linked_risk_title,r.risk_status
+                r.risk_title AS linked_risk_title,r.risk_status,
+                rt.management_action_plan AS action_plan
             FROM risk_risponse_treatment rt JOIN risk r ON r.id=rt.risk_id AND r.organization_id=rt.organization_id
                 AND r.company_id=rt.company_id AND r.deleted=false
             LEFT JOIN period_evaluation e ON e.organization_id=rt.organization_id AND e.company_id=rt.company_id
@@ -245,5 +248,23 @@ public class DashboardOverviewRepository {
                     WHERE cf.id=om.field_id AND cf.category_id=c.id AND cf.deleted=false))
             ORDER BY c.display_order,c.id
             """,new MapSqlParameterSource("org",scope.organizationId()));
+    }
+
+    /** Company/organization escalation configuration; risk rows are joined in service after scope filtering. */
+    public List<Map<String,Object>> escalationConfigurations(ChartScope scope) {
+        if(scope.creatorId()!=null)return List.of();
+        return jdbc.queryForList("""
+            SELECT e.id,e.priority,e.escalation_required,e.description,e.action,e.status,
+                COALESCE(NULLIF(TRIM(CONCAT_WS(' ',pd.first_name,pd.last_name)),''),pu.email,
+                    e.assigned_to_primary_responsible) AS primary_responsible
+            FROM escalations e
+            LEFT JOIN user pu ON pu.id=e.primary_responsible_id
+                AND (pu.deleted=false OR pu.deleted IS NULL)
+                AND (pu.organization_id IS NULL OR pu.organization_id=:org)
+            LEFT JOIN user_detail pd ON pd.id=pu.user_detail_id AND pd.organization_id=:org
+            WHERE e.deleted=false AND e.organization_id=:org
+                AND (:company IS NULL OR e.company_id=:company)
+            ORDER BY e.priority,e.id
+            """,new MapSqlParameterSource("org",scope.organizationId()).addValue("company",scope.companyId()));
     }
 }

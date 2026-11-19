@@ -15,6 +15,9 @@ public class ErmDashboardOverviewResponse {
     private Long upcomingReview;
     private Long totalKris;
     private Long highRiskKris;
+    private Long criticalRisks;
+    private Long acceptableRisks;
+    private Long unacceptableRisks;
     private List<NamedCount> riskLevelSummary = new ArrayList<>();
     private List<NamedCount> riskSummaryPriorityBased = new ArrayList<>();
     private List<NamedCount> riskByCategory = new ArrayList<>();
@@ -36,12 +39,23 @@ public class ErmDashboardOverviewResponse {
     private PageMetadata riskRegisterPage;
     private List<PerformancePoint> performance = new ArrayList<>();
     private List<PerformanceSeries> performanceSeries = new ArrayList<>();
+    private List<PerformanceSeries> kpiPerformanceSeries = new ArrayList<>();
     private PerformancePage performancePage;
     private List<RatingCut> ratingsByGroupCompany = new ArrayList<>();
     private List<RatingCut> ratingsByCategory = new ArrayList<>();
     private List<RatingCut> ratingsByDepartment = new ArrayList<>();
+    /** Compatibility keys consumed by the dashboard UI. */
+    private List<RatingCut> departmentExposure = new ArrayList<>();
+    private List<RatingCut> ratingsByLevel = new ArrayList<>();
+    private List<RatingCut> ratingsByCategoryBar = new ArrayList<>();
+    private List<RatingCut> categoryByBand = new ArrayList<>();
+    private List<NamedCount> riskByRegisterType = new ArrayList<>();
     private List<NamedCount> riskByStatus = new ArrayList<>();
     private List<RiskTrendPoint> riskTrend = new ArrayList<>();
+    private RiskMovementSummary riskMovementSummary;
+    private List<RiskEscalationRow> riskEscalationMatrix = new ArrayList<>();
+    private List<EscalationDefinition> escalationDefinitions = new ArrayList<>();
+    private ErmMaturityOverview ermMaturity;
     private List<TopRisk> topRisks = new ArrayList<>();
     private List<NamedCount> riskByDepartment = new ArrayList<>();
     private List<NamedCount> reportingFrequencyDistribution = new ArrayList<>();
@@ -59,6 +73,9 @@ public class ErmDashboardOverviewResponse {
     private List<IndicatorEvaluation> kpiPeriodical = new ArrayList<>();
     private List<ComplianceRow> functionWiseCompliance = new ArrayList<>();
     private List<DynamicCategoryCount> dynamicCategoryRecords = new ArrayList<>();
+    private List<VelocityPoint> velocityHeatmap = new ArrayList<>();
+    private List<ErmHeatmapAxisBand> likelihoodAxis = new ArrayList<>();
+    private List<ErmHeatmapAxisBand> impactAxis = new ArrayList<>();
     private Map<String,String> unavailableMetrics = new LinkedHashMap<>();
     private List<String> notes = new ArrayList<>();
     public record RatingStatus(String label, @JsonProperty("Open") long open,
@@ -92,4 +109,14 @@ public class ErmDashboardOverviewResponse {
         String toleranceStatus, List<PerformancePoint> readings) {}
     public record ComplianceRow(String key, String displayLabel, long total, long timely, long pending, long late) {}
     public record DynamicCategoryCount(Long categoryId, String displayLabel, Long count) {}
+    public record VelocityPoint(Long riskId, String displayLabel, Integer impact, Integer likelihood,
+        String velocity, String velocityBand) {}
+    public record RiskMovementSummary(String year, List<RiskMovementRow> rows) {}
+    public record RiskMovementRow(Long riskId, String riskTitle, String riskSubTitle, String rating) {}
+    public record RiskEscalationRow(String key, String priorityLabel, String band, String keyIssue,
+        String escalationResponse, String primaryResponsible, String actionPlan, String targetDate, String status) {}
+    public record EscalationDefinition(String key, String level, String consequence, List<String> actions) {}
+    public record MaturityDimension(String key, String displayLabel, BigDecimal score) {}
+    public record ErmMaturityOverview(BigDecimal overallScore, String overallLevel, Integer targetLevel,
+        BigDecimal priorScore, List<String> levels, Integer currentLevelIndex, List<MaturityDimension> dimensions) {}
 }

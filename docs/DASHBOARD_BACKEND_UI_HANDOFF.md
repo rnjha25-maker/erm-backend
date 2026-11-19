@@ -67,6 +67,24 @@ Fixed severity breakdowns use `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, and `VERY_LOW
 - `approvalQueue` is a summary and deep-link source only. It does not perform approve/reject actions.
 - The response includes `notes` and `unavailableMetrics`; use these to present known limitations rather than treating missing values as zero.
 
+### Additional compatibility keys
+
+The combined overview also exposes compatibility fields requested by the UI missing-key list:
+
+- `departmentExposure` aliases `ratingsByDepartment`.
+- `ratingsByCategoryBar` aliases `ratingsByCategory`.
+- `ratingsByLevel` groups risks by stored acceptance level and breaks each group down by risk band.
+- `categoryByBand` returns the five risk bands, each with category counts.
+- `riskByRegisterType` groups the scoped risks by their stored `riskRegisterType`.
+- `criticalRisks`, `acceptableRisks`, and `unacceptableRisks` are counted from the latest available risk rating / persisted acceptance level. Acceptance counts only classify explicitly stored values.
+- `kpiPerformanceSeries` is returned alongside `performanceSeries`; both use the requested performance paging and period filters. `performance` continues to refer to the caller-selected `indicator` series.
+- `velocityHeatmap`, `likelihoodAxis`, and `impactAxis` are exposed at top level from the same scoped `riskHeatmap` calculation.
+- `riskMovementSummary` uses the selected year and returns each scoped risk's latest available rating in the period. It does not include a before/after rating delta because the requested row shape has no movement field.
+- `riskEscalationMatrix` and `escalationDefinitions` are assembled from organization/company escalation configuration and the currently scoped risks. `targetDate` is populated only when a treatment due date is stored.
+- `ermMaturity` summarizes visible maturity assessments and score dimensions. `targetLevel` and `priorScore` remain `null` with reasons in `unavailableMetrics` because those values are not available from the current overview query/schema.
+
+`allFieldsTables` is still not returned. The existing field configuration does not provide role-specific field permissions, so returning every captured value here could disclose fields outside a user's authorization. It needs an explicit permission-aware data contract and scoped record queries before implementation.
+
 ## Smoke check
 
 The backend overview service was smoke-checked against the configured QA database with Hibernate DDL disabled and service discovery disabled for the test run. The user scope resolved successfully and the new query paths executed. That account had no in-scope risk, KRI, or approval rows at the time, so aggregation behavior for populated datasets still needs UI/QA validation with representative records.

@@ -24,6 +24,9 @@ import lombok.RequiredArgsConstructor;
 @Transactional(readOnly=true)
 public class DashboardOverviewService {
     private static final List<String> LEVELS=List.of("CRITICAL","HIGH","MEDIUM","LOW","VERY_LOW");
+    private static final List<String> CATEGORIES=Arrays.stream(RiskCategory.values()).map(Enum::name).toList();
+    private static final List<String> ACCEPTANCE_LEVELS=List.of("ACCEPTABLE_RISK","ACCEPTABLE_WITH_MITIGATION",
+        "ACCEPTABLE_WITH_MONITORING","ACCEPTABLE_WITHOUT_MITIGATION_MONITORING","UNACCEPTABLE_RISK");
     private final ChartScope.Resolver scopes;
     private final DashboardOverviewRepository repository;
     private final DashboardChartService charts;
@@ -52,10 +55,17 @@ public class DashboardOverviewService {
         var rows=repository.risks(scope,dates.start(),dates.end());
         var response=assemble(rows,page,size);
         response.setRiskTrend(riskTrend(rows, dates));
+        response.setRiskMovementSummary(riskMovementSummary(rows,dates,yearType));
         response.setReportingFrequencyDistribution(namedCounts(repository.reportingFrequencies(scope,
             dates.start(), dates.end())));
         var treatments=repository.treatments(scope,dates.start(),dates.end());
         response.setTreatmentPlanStatus(namedValueCounts(treatments,"treatment_status"));
+        var escalationConfigurations=repository.escalationConfigurations(scope);
+        var escalationData=escalationData(rows,escalationConfigurations,treatments);
+        response.setRiskEscalationMatrix(escalationData.matrix());
+        response.setEscalationDefinitions(escalationData.definitions());
+        if(scope.creatorId()!=null)response.getUnavailableMetrics().put("riskEscalationMatrix",
+            "Escalation configuration is visible to Function-level and higher roles only.");
         var approvals=repository.assignedApprovals(scope,dates.start(),dates.end());
         response.setApprovalQueue(workflowCounts(approvals));
         response.setMyActionItems(approvals.stream()
@@ -82,24 +92,15 @@ public class DashboardOverviewService {
         response.getUnavailableMetrics().put("dynamicCategoryRecords.count",
             "Category definitions are available; record counts are omitted until table-specific role scope and field permissions can be applied.");
         maturity(response,repository.maturities(scope,dates.start(),dates.end()));
-        var performance=charts.performanceForScope(ChartPeriod.of(year,yearType,null),indicator,frequency,
-            scope,performancePage,performanceSize);
-        List<PerformanceSeries> series=new ArrayList<>();
-        for(var source:performance.series()) {
-            List<PerformancePoint> points=new ArrayList<>();
-            for(int i=0;i<performance.labels().size();i++) {
-                LocalDate pointDate=frequency==ChartPeriod.Frequency.MONTHLY
-                    ? YearMonth.parse(performance.labels().get(i)).atDay(1)
-                    : ChartPeriod.of(year,yearType,null).start().plusMonths(i*3L);
-                if(pointDate.isBefore(dates.start()) || !pointDate.isBefore(dates.end()))continue;
-                String label=frequency==ChartPeriod.Frequency.MONTHLY
-                    ? pointDate.getMonth().getDisplayName(TextStyle.SHORT,Locale.ENGLISH) : "Q"+(i+1);
-                points.add(new PerformancePoint(label,source.actuals().get(i),source.target()));
-            }
-            series.add(new PerformanceSeries(source.recordId(),source.indicator(),source.currency(),source.valueUnit(),
-                source.measurementUnit(),points,source.invalidFields()));
-        }
+        var reportingPeriod=ChartPeriod.of(year,yearType,null);
+        var performance=charts.performanceForScope(reportingPeriod,indicator,frequency,scope,performancePage,performanceSize);
+        List<PerformanceSeries> series=performanceSeries(performance,dates,frequency);
         response.setPerformanceSeries(series);
+        var kpiPerformance=indicator==ChartPeriod.Indicator.KPI?performance:
+            charts.performanceForScope(reportingPeriod,ChartPeriod.Indicator.KPI,frequency,scope,performancePage,performanceSize);
+        response.setKpiPerformanceSeries(kpiPerformance==null?List.of():performanceSeries(kpiPerformance,dates,frequency));
+        if(kpiPerformance==null)response.getUnavailableMetrics().put("kpiPerformanceSeries",
+            "KPI performance series could not be loaded for this request.");
         response.setPerformancePage(new PerformancePage(performancePage,performanceSize,performance.hasNext()));
         if(performanceRecordId!=null) {
             var selected=series.stream().filter(s->s.recordId()==performanceRecordId).findFirst();
@@ -114,11 +115,81 @@ public class DashboardOverviewService {
         response.getUnavailableMetrics().put("upcomingReview","Upcoming-review horizon has not been agreed.");
         response.getUnavailableMetrics().put("totalKris","Definition of active/in-scope KRI totals has not been agreed; performance pages are not totals.");
         response.getUnavailableMetrics().put("highRiskKris","High-risk KRI classification has not been agreed.");
+        response.getUnavailableMetrics().put("allFieldsTables",
+            "All-fields tables are withheld until role-specific field permissions are available for every category.");
         response.getNotes().add("Risk baseline is selected as of period end; latest review is selected within the period, including completed period evaluations.");
+        response.getNotes().add("riskMovementSummary lists each scoped risk's latest rating in the selected period; the response contract does not define a prior-rating delta.");
         response.getNotes().add("Lifecycle uses explicit Open/In Progress/Closed values only. Other statuses are Unknown, not inferred from approval status.");
         response.getNotes().add("Risk trend is cumulative risk creation by month within the selected period; months without new risks carry forward the previous cumulative total.");
         response.getNotes().add("KRI status and tolerance status use persisted values; no higher-is-worse rule is assumed. KPI quarterly readings follow the selected reporting year.");
         return response;
+    }
+
+    private static List<PerformanceSeries> performanceSeries(DashboardChartService.PerformanceResponse source,
+            Window window,ChartPeriod.Frequency frequency) {
+        List<PerformanceSeries> result=new ArrayList<>();
+        for(var item:source.series()) {
+            List<PerformancePoint> points=new ArrayList<>();
+            for(int i=0;i<source.labels().size() && i<item.actuals().size();i++) {
+                LocalDate pointDate=frequency==ChartPeriod.Frequency.MONTHLY
+                    ?YearMonth.parse(source.labels().get(i)).atDay(1)
+                    :source.period().start().plusMonths(i*3L);
+                if(pointDate.isBefore(window.start()) || !pointDate.isBefore(window.end()))continue;
+                String label=frequency==ChartPeriod.Frequency.MONTHLY
+                    ?pointDate.getMonth().getDisplayName(TextStyle.SHORT,Locale.ENGLISH):"Q"+(i+1);
+                points.add(new PerformancePoint(label,item.actuals().get(i),item.target()));
+            }
+            result.add(new PerformanceSeries(item.recordId(),item.indicator(),item.currency(),item.valueUnit(),
+                item.measurementUnit(),points,item.invalidFields()));
+        }
+        return result;
+    }
+
+    private record EscalationData(List<RiskEscalationRow> matrix,List<EscalationDefinition> definitions) {}
+
+    private RiskMovementSummary riskMovementSummary(List<Map<String,Object>> rows,Window window,
+            ChartPeriod.YearType yearType) {
+        int firstYear=window.start().getYear(),lastYear=window.end().minusDays(1).getYear();
+        String year=yearType==ChartPeriod.YearType.FINANCIAL
+            ?firstYear+"-"+String.format(Locale.ROOT,"%02d",lastYear%100):String.valueOf(firstYear);
+        List<RiskMovementRow> data=rows.stream().map(row->{
+            String rating=ratings.resolveResidualRating(
+                first(row,"residual_risk_rating"),first(row,"residual_risk_score_range"));
+            if(rating==null)rating=ratings.resolveRatingLabel(text(row,"risk_rating"));
+            String subtitle=text(row,"department_name");
+            if(subtitle==null)subtitle=label(category(row.get("risk_category")));
+            return new RiskMovementRow(longValue(row.get("id")),text(row,"risk_title"),
+                subtitle,rating==null?null:label(level(rating)));
+        }).toList();
+        return new RiskMovementSummary(year,data);
+    }
+
+    private static EscalationData escalationData(List<Map<String,Object>> risks,
+            List<Map<String,Object>> configurations,List<Map<String,Object>> treatments) {
+        Map<String,Map<String,Object>> byPriority=configurations.stream().collect(Collectors.toMap(
+            r->key(text(r,"priority")),Function.identity(),(first,ignored)->first,TreeMap::new));
+        Map<Long,Map<String,Object>> treatmentByRisk=treatments.stream().filter(r->r.get("risk_id")!=null)
+            .collect(Collectors.toMap(r->longValue(r.get("risk_id")),Function.identity(),(first,ignored)->first));
+        List<RiskEscalationRow> matrix=new ArrayList<>();
+        for(var risk:risks) {
+            String priority=key(text(risk,"risk_priority"));
+            Map<String,Object> config=byPriority.get(priority);
+            if(config==null)continue;
+            Map<String,Object> treatment=treatmentByRisk.get(longValue(risk.get("id")));
+            matrix.add(new RiskEscalationRow(priority,label(priority),text(risk,"level"),text(risk,"risk_title"),
+                text(config,"escalation_required"),text(config,"primary_responsible"),
+                first(config,"action",treatment==null?null:text(treatment,"action_plan")),
+                treatment==null?null:text(treatment,"due_date"),first(config,"status",text(risk,"risk_status"))));
+        }
+        List<EscalationDefinition> definitions=configurations.stream().collect(Collectors.toMap(
+            r->key(text(r,"priority")),Function.identity(),(first,ignored)->first,TreeMap::new)).values().stream()
+            .map(config->{String action=text(config,"action");
+                List<String> actions=action==null||action.isBlank()?List.of():Arrays.stream(action.split("\\R|;"))
+                    .map(String::trim).filter(s->!s.isEmpty()).toList();
+                String priority=key(text(config,"priority"));
+                return new EscalationDefinition(priority,label(priority),text(config,"description"),actions);
+            }).toList();
+        return new EscalationData(matrix,definitions);
     }
 
     /** Single pass over one row per risk; all cards and register share this population. */
@@ -140,6 +211,9 @@ public class DashboardOverviewService {
             row.put("strategy",key(text(row,"risk_treatment_strategy")));
             row.put("analysis",key(text(row,"risk_analysis_type")));
             row.put("appetite",appetite(first(row,"risk_appetite_status","assessment_appetite","baseline_appetite")));
+            String acceptance=first(row,"risk_acceptance_level","baseline_acceptance_level");
+            row.put("acceptance_level",acceptance==null?null:key(acceptance));
+            row.put("register_type",key(text(row,"risk_register_type")));
             row.put("lifecycle",lifecycle(first(row,"risk_treatment_status","risk_status")));
             row.put("normalized_status",dashboardStatus(text(row,"risk_status")));
             String impact=first(row,"revise_impact_score","gross_impact_score");
@@ -201,12 +275,21 @@ public class DashboardOverviewService {
         result.setRatingsByCategory(ratingCuts(normalized,"category",null,
             List.of("OPERATIONAL","STRATEGIC","FINANCIAL","REPORTING","COMPLIANCE","REPUTATIONAL")));
         result.setRatingsByDepartment(ratingCuts(normalized,"business_function","department_name"));
+        result.setDepartmentExposure(result.getRatingsByDepartment());
+        result.setRatingsByCategoryBar(result.getRatingsByCategory());
+        result.setRatingsByLevel(ratingCuts(normalized,"acceptance_level",null,ACCEPTANCE_LEVELS));
+        result.setCategoryByBand(categoryByBand(normalized));
+        result.setRiskByRegisterType(namedCountCuts(normalized,"register_type"));
         result.setRiskByDepartment(counts(normalized,"business_function",List.of()));
         result.setRiskByStatus(counts(normalized,"normalized_status",List.of("DRAFT","SUBMITTED","UNDER_REVIEW","APPROVED")));
         result.setTopRisks(topRisks(normalized));
         result.setRiskRatingAppetite(normalized.stream().map(r -> new RatingAppetite(
             ((Number)r.get("id")).longValue(), text(r,"risk_rating"), text(r,"level"), text(r,"appetite"),
-            first(r,"risk_tolerance_status"), text(r,"risk_acceptance_level"))).toList());
+            first(r,"risk_tolerance_status"), text(r,"acceptance_level"))).toList());
+        result.setCriticalRisks(normalized.stream().filter(r->"CRITICAL".equals(r.get("level"))).count());
+        result.setAcceptableRisks(normalized.stream().filter(r->text(r,"acceptance_level")!=null
+            && text(r,"acceptance_level").startsWith("ACCEPTABLE_")).count());
+        result.setUnacceptableRisks(normalized.stream().filter(r->"UNACCEPTABLE_RISK".equals(r.get("acceptance_level"))).count());
         result.setQuickStats(List.of(
             new NamedValue("TOTAL_RISKS","Total risks",normalized.size()),
             new NamedValue("HIGH_RISKS","High and critical risks",normalized.stream()
@@ -222,6 +305,16 @@ public class DashboardOverviewService {
         heatmap.getRisks().forEach(r->{if("MODERATE".equals(r.getRiskLevelKey()))r.setRiskLevelKey("MEDIUM");});
         heatmap.getRiskLevelLegend().forEach(l->{if("MODERATE".equals(l.getKey())){l.setKey("MEDIUM");l.setDisplayLabel("Medium");}});
         result.setRiskHeatmap(heatmap);
+        result.setLikelihoodAxis(heatmap.getLikelihoodAxis());
+        result.setImpactAxis(heatmap.getImpactAxis());
+        Map<Long,Map<String,Object>> rowsById=normalized.stream().collect(Collectors.toMap(
+            r->((Number)r.get("id")).longValue(),Function.identity(),(a,b)->a));
+        result.setVelocityHeatmap(heatmap.getRisks().stream().map(item->{
+            var row=rowsById.get(item.getRiskId());
+            String velocity=row==null?null:first(row,"revised_velocity","velocity");
+            return new VelocityPoint(item.getRiskId(),item.getRiskTitle(),item.getImpactScore(),
+                item.getLikelihoodScore(),velocity,item.getVelocityLabel());
+        }).toList());
         long offset=(long)page*size;int from=(int)Math.min(offset,register.size());int to=(int)Math.min(offset+size,register.size());
         result.setRiskRegister(register.subList(from,to));result.setRiskRegisterPage(new PageMetadata(page,size,register.size(),to<register.size()));
         return result;
@@ -230,19 +323,46 @@ public class DashboardOverviewService {
     private void maturity(ErmDashboardOverviewResponse result,List<Map<String,Object>> rows) {
         var groups=rows.stream().filter(r->text(r,"erm_maturity_id")!=null)
             .collect(Collectors.groupingBy(r->text(r,"company_id")+":"+text(r,"erm_maturity_id"),TreeMap::new,Collectors.toList()));
+        List<BigDecimal> groupScores=new ArrayList<>();
+        Map<String,List<BigDecimal>> dimensionScores=new TreeMap<>();
         for(var group:groups.values()) {
             Map<String,String> scores=new LinkedHashMap<>(),departments=new TreeMap<>();
+            Map<String,Map<String,String>> dimensions=new TreeMap<>();
             for(var row:group) {
-                if(row.get("score_id")!=null)scores.put(text(row,"score_id"),text(row,"marks_achieved"));
+                if(row.get("score_id")!=null) {
+                    String scoreId=text(row,"score_id"),marks=text(row,"marks_achieved");
+                    scores.putIfAbsent(scoreId,marks);
+                    String area=text(row,"assessment_area_name");
+                    if(area!=null&&!area.isBlank())dimensions.computeIfAbsent(area,x->new LinkedHashMap<>())
+                        .putIfAbsent(scoreId,marks);
+                }
                 if(row.get("department_id")!=null)departments.put(text(row,"department_id"),text(row,"department_name"));
             }
             var first=group.get(0);var dto=new ErmMaturitySummaryGroup();
             dto.setErmMaturityId(text(first,"erm_maturity_id"));dto.setCompanyId(((Number)first.get("company_id")).longValue());
             var score=MaturityLevelResolver.sumMarksAchieved(new ArrayList<>(scores.values()));
+            groupScores.add(score);
+            dimensions.forEach((name,values)->dimensionScores.computeIfAbsent(name,x->new ArrayList<>())
+                .add(MaturityLevelResolver.sumMarksAchieved(values.values())));
             dto.setTotalWeightageScore(score);dto.setOverallMaturityLevel(ErmMaturityGroupingUtil.maturityLabel(score));
             dto.setDepartmentIds(departments.keySet().stream().map(Long::valueOf).toList());
             dto.setDisplayLabel(departments.isEmpty()?text(first,"company_name"):String.join(", ",departments.values()));
             (departments.isEmpty()?result.getErmMaturityCompanyWise():result.getErmMaturityFunctionWise()).add(dto);
+        }
+        if(!groupScores.isEmpty()) {
+            BigDecimal overall=groupScores.stream().reduce(BigDecimal.ZERO,BigDecimal::add)
+                .divide(BigDecimal.valueOf(groupScores.size()),2,java.math.RoundingMode.HALF_UP);
+            String overallLevel=ErmMaturityGroupingUtil.maturityLabel(overall);
+            List<String> levels=List.of("Nascent","Emerging","Developed","Integrated","Advanced");
+            List<MaturityDimension> dimensions=dimensionScores.entrySet().stream().map(e->{
+                BigDecimal score=e.getValue().stream().reduce(BigDecimal.ZERO,BigDecimal::add)
+                    .divide(BigDecimal.valueOf(e.getValue().size()),2,java.math.RoundingMode.HALF_UP);
+                return new MaturityDimension(key(e.getKey()),e.getKey(),score);
+            }).toList();
+            result.setErmMaturity(new ErmMaturityOverview(overall,overallLevel,null,null,levels,
+                levels.indexOf(overallLevel),dimensions));
+            result.getUnavailableMetrics().put("ermMaturity.targetLevel","A target maturity level is not stored in the available assessment schema.");
+            result.getUnavailableMetrics().put("ermMaturity.priorScore","Prior-period maturity scores are not included in this overview query.");
         }
     }
     private static List<RatingCut> ratingCuts(List<Map<String,Object>> rows,String field,String name) {
@@ -257,6 +377,17 @@ public class DashboardOverviewService {
             return new RatingCut(key,display==null?"Unassigned":display,items.size(),
                 counts(items,"level",LEVELS));
         }).toList();
+    }
+    private static List<RatingCut> categoryByBand(List<Map<String,Object>> rows) {
+        return LEVELS.stream().map(level->{
+            List<Map<String,Object>> matching=rows.stream().filter(r->level.equals(text(r,"level"))).toList();
+            return new RatingCut(level,label(level),matching.size(),counts(matching,"category",CATEGORIES));
+        }).toList();
+    }
+    private static List<NamedCount> namedCountCuts(List<Map<String,Object>> rows,String field) {
+        Map<String,Long> grouped=rows.stream().map(r->Optional.ofNullable(text(r,field)).orElse("UNKNOWN"))
+            .collect(Collectors.groupingBy(Function.identity(),TreeMap::new,Collectors.counting()));
+        return grouped.entrySet().stream().map(e->new NamedCount(e.getKey(),e.getValue(),label(e.getKey()))).toList();
     }
     private static List<TopRisk> topRisks(List<Map<String,Object>> rows) {
         return rows.stream().sorted(Comparator
