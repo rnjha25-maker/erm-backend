@@ -190,12 +190,13 @@ public class ErmDashboardV2Service {
 		long qualitative = 0;
 		for (Risk risk : risks) {
 			RiskReview review = reviewByRiskId.get(risk.getId());
-			if (review == null) {
-				continue;
-			}
-			if (ErmDashboardValueNormalizer.isQuantitative(review.getReviewType())) {
+			RiskAssessment assessment = latestAssessment(risk);
+			String analysisType = review != null && ErmDashboardValueNormalizer.hasValue(review.getReviewType())
+					? review.getReviewType()
+					: assessment == null ? null : assessment.getRiskAnalysisType();
+			if (ErmDashboardValueNormalizer.isQuantitative(analysisType)) {
 				quantitative++;
-			} else if (ErmDashboardValueNormalizer.isQualitative(review.getReviewType())) {
+			} else if (ErmDashboardValueNormalizer.isQualitative(analysisType)) {
 				qualitative++;
 			}
 		}
@@ -250,11 +251,21 @@ public class ErmDashboardV2Service {
 		List<ErmFinancialExposureRow> rows = new ArrayList<>();
 		for (Risk risk : risks) {
 			RiskReview review = reviewByRiskId.get(risk.getId());
-			if (review == null || review.getAnnualLossExpectancy() == null || !isQuantitative(risk, review)) {
+			RiskAssessment assessment = review == null ? latestAssessment(risk) : null;
+			if (!isQuantitative(risk, review)) {
 				continue;
 			}
-			rows.add(new ErmFinancialExposureRow(risk.getId(), risk.getRisktitle(), review.getAnnualLossExpectancy(),
-					review.getCurrency()));
+
+			// A review is the current source when one exists. Do not backfill a missing review
+			// ALE from an older assessment; use assessment values only before the first review.
+			Double annualLossExpectancy = review != null ? review.getAnnualLossExpectancy()
+					: assessment == null ? null : assessment.getYearlyLossExpectancy();
+			if (annualLossExpectancy == null) {
+				continue;
+			}
+			String currency = review != null ? review.getCurrency()
+					: assessment == null ? null : assessment.getCurrency();
+			rows.add(new ErmFinancialExposureRow(risk.getId(), risk.getRisktitle(), annualLossExpectancy, currency));
 		}
 		rows.sort(Comparator.comparing(ErmFinancialExposureRow::getAnnualLossExpectancy).reversed());
 		return rows;
@@ -334,12 +345,17 @@ public class ErmDashboardV2Service {
 	}
 
 	private boolean isQuantitative(Risk risk, RiskReview review) {
-		if (ErmDashboardValueNormalizer.hasValue(review.getReviewType())) {
+		if (review != null && ErmDashboardValueNormalizer.hasValue(review.getReviewType())) {
 			return ErmDashboardValueNormalizer.isQuantitative(review.getReviewType());
 		}
+		RiskAssessment assessment = latestAssessment(risk);
+		return assessment != null && ErmDashboardValueNormalizer.isQuantitative(assessment.getRiskAnalysisType());
+	}
+
+	private static RiskAssessment latestAssessment(Risk risk) {
 		return activeAssessments(risk).stream()
-				.map(RiskAssessment::getRiskAnalysisType)
-				.anyMatch(ErmDashboardValueNormalizer::isQuantitative);
+				.max(Comparator.comparing(RiskAssessment::getId, Comparator.nullsLast(Long::compareTo)))
+				.orElse(null);
 	}
 
 	private static List<RiskAssessment> activeAssessments(Risk risk) {

@@ -26,8 +26,9 @@ public class LicenseServiceImpl implements ILicenseService{
 	public License getActiveLicense(Long orgId) {
 
 		return licenseRepository
-				.findByOrganizationIdAndStatusIn(orgId, List.of(LicenseStatus.ACTIVE, LicenseStatus.GRACE))
-				.orElseThrow(() -> new RuntimeException("No active license found"));
+				.findFirstByOrganizationIdAndStatusInOrderByIdDesc(orgId,
+						List.of(LicenseStatus.ACTIVE, LicenseStatus.GRACE))
+				.orElseThrow(() -> new RuntimeException("No active license found for organization " + orgId));
 	}
 	
 	@Override
@@ -35,20 +36,16 @@ public class LicenseServiceImpl implements ILicenseService{
 
 	    LocalDate today = LocalDate.now();
 
-	    // ACTIVE
-	    if (today.isBefore(license.getEndDate()) || today.isEqual(license.getEndDate())) {
-	        return true;
+	    if (license == null || license.getStartDate() == null || license.getEndDate() == null
+				|| license.getStatus() == null || today.isBefore(license.getStartDate())) {
+		return false;
 	    }
-
-	    // GRACE PERIOD
-	    if (license.getGracePeriodDays() != null) {
-	        LocalDate graceEnd =
-	                license.getEndDate().plusDays(license.getGracePeriodDays());
-
-	        return today.isBefore(graceEnd) || today.isEqual(graceEnd);
+	    if (license.getStatus() != LicenseStatus.ACTIVE && license.getStatus() != LicenseStatus.GRACE) {
+		return false;
 	    }
-
-	    return false;
+	    int graceDays = license.getGracePeriodDays() == null ? 0 : Math.max(license.getGracePeriodDays(), 0);
+	    LocalDate graceEnd = license.getEndDate().plusDays(graceDays);
+	    return !today.isAfter(graceEnd);
 	}
 	
 	@Override
@@ -64,11 +61,12 @@ public class LicenseServiceImpl implements ILicenseService{
 	    int daysRemaining = 0;
 
 	    if (today.isAfter(license.getEndDate())) {
-	        inGrace = true;
 	        LocalDate graceEnd = license.getEndDate()
-	                .plusDays(license.getGracePeriodDays() != null ? license.getGracePeriodDays() : 0);
-
-	        daysRemaining = (int) ChronoUnit.DAYS.between(today, graceEnd);
+	                .plusDays(license.getGracePeriodDays() == null ? 0 : Math.max(license.getGracePeriodDays(), 0));
+	        inGrace = !today.isAfter(graceEnd);
+	        if (inGrace) {
+	            daysRemaining = (int) ChronoUnit.DAYS.between(today, graceEnd);
+	        }
 	    } else {
 	        daysRemaining = (int) ChronoUnit.DAYS.between(today, license.getEndDate());
 	    }
@@ -89,7 +87,8 @@ public class LicenseServiceImpl implements ILicenseService{
 				.orElseThrow(() -> new RuntimeException("Organization not found"));
 		
 		// deactivate old license
-		licenseRepository.findByOrganizationIdAndStatusIn(request.getOrganizationId(), List.of(LicenseStatus.ACTIVE))
+		licenseRepository.findByOrganizationIdAndStatusIn(request.getOrganizationId(),
+				List.of(LicenseStatus.ACTIVE, LicenseStatus.GRACE))
 		        .ifPresent(old -> {
 		            old.setStatus(LicenseStatus.EXPIRED);
 		            licenseRepository.save(old);
