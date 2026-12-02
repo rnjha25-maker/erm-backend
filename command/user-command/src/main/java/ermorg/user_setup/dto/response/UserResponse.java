@@ -26,6 +26,7 @@ public class UserResponse {
     private String lastName;
     private String phone;
     private String profileImageUrl;
+	private String status;
     
     @JsonDeserialize(using = UserResponse.RoleResponseDTOSetDeserializer.class)
     private List<RoleResponse> roles;
@@ -39,6 +40,7 @@ public class UserResponse {
 		this.lastName = user.getUserDetail().getLastName();
 		this.phone = user.getUserDetail().getPhone();
 		this.profileImageUrl = user.getUserDetail().getProfileImageUrl();
+		this.status = Boolean.TRUE.equals(user.getDeleted()) ? "INACTIVE" : "ACTIVE";
 		this.passKey = user.getPassword();
 		this.roles = roles;
 	}
