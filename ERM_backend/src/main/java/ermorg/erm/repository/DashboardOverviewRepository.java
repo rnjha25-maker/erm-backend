@@ -5,12 +5,16 @@ import java.util.*;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import ermorg.erm.dashboard.ChartPeriod;
 import ermorg.erm.dashboard.ChartScope;
 
 /** Scalar batch reads reuse the chart authorization predicates. No JPA graph or N+1 lookups. */
 @Repository
 public class DashboardOverviewRepository {
+    private static final Logger log = LoggerFactory.getLogger(DashboardOverviewRepository.class);
+    private static final long SLOW_QUERY_MILLIS = 1_000;
     private final NamedParameterJdbcTemplate jdbc;
     private final DashboardChartRepository charts;
     public DashboardOverviewRepository(NamedParameterJdbcTemplate jdbc, DashboardChartRepository charts) {
@@ -27,7 +31,7 @@ public class DashboardOverviewRepository {
             "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(e.evaluation_values,'$."+s+"')),'null') AS "+s).toList());
         String query="""
             WITH scoped AS (
-                SELECT DISTINCT r.id,r.organization_id,r.company_id,r.created_by_id,r.created_at risk_created_at,
+                SELECT r.id,r.organization_id,r.company_id,r.created_by_id,r.created_at risk_created_at,
                     r.risk_title,r.risk_category,r.risk_source,r.risk_status,r.risk_appetite_status,
                     r.risk_acceptance_level AS baseline_acceptance_level,r.risk_register_type,
                     r.branch_id,r.business_function,r.owner_id
@@ -84,14 +88,14 @@ public class DashboardOverviewRepository {
                 LEFT JOIN user_detail ud ON ud.id=u.user_detail_id AND ud.organization_id=r.organization_id
             ORDER BY r.id DESC
             """;
-        return jdbc.queryForList(query,f.params());
+        return timedQuery("overview.risks",query,f.params());
     }
 
     /** Rows are deduplicated by score id in the service because a maturity can cover multiple departments. */
     public List<Map<String,Object>> maturities(ChartScope scope,LocalDate start,LocalDate end) {
         var f=charts.filter(scope,"m.organization_id","m.company_id","m.created_by_id","d.branch_id","d.id");
         f.params().addValue("start",start.toString()).addValue("end",end.toString());
-        return jdbc.queryForList("""
+        return timedQuery("overview.maturities","""
             SELECT m.id,m.erm_maturity_id,m.company_id,c.name company_name,d.id department_id,d.name department_name,
                 s.id score_id,s.assessment_area_id,s.assessment_area_name,s.marks_achieved
             FROM erm_maturity_assessments m
@@ -107,7 +111,7 @@ public class DashboardOverviewRepository {
     public List<Map<String,Object>> reportingFrequencies(ChartScope scope, LocalDate start, LocalDate end) {
         var f=charts.filter(scope,"k.organization_id","k.company_id","k.created_by_id","r.branch_id","k.business_function");
         f.params().addValue("start",start.toString()).addValue("end",end.toString()).addValue("viewer",scope.userId());
-        return jdbc.queryForList("""
+        return timedQuery("overview.reportingFrequencies","""
             SELECT UPPER(TRIM(COALESCE(NULLIF(TRIM(k.kri_evaluation_frequency),''),k.reporting_frequency))) AS item_key,
                 COUNT(DISTINCT k.id) AS item_count
             FROM kri_kpi_reviews k JOIN risk r ON r.id=k.risk_id AND r.organization_id=k.organization_id
@@ -126,7 +130,7 @@ public class DashboardOverviewRepository {
     public List<Map<String,Object>> treatments(ChartScope scope, LocalDate start, LocalDate end) {
         var f=charts.filter(scope,"r.organization_id","r.company_id","r.created_by_id","r.branch_id","r.business_function");
         f.params().addValue("start",start.toString()).addValue("end",end.toString()).addValue("viewer",scope.userId());
-        return jdbc.queryForList("""
+        return timedQuery("overview.treatments","""
             SELECT rt.id AS id,
                 COALESCE(JSON_UNQUOTE(JSON_EXTRACT(e.evaluation_values,'$.risk_treatment_status')),
                     rt.risk_treatment_status) AS treatment_status,
@@ -160,7 +164,7 @@ public class DashboardOverviewRepository {
 
     public List<Map<String,Object>> controls(ChartScope scope) {
         var f=charts.filter(scope,"r.organization_id","r.company_id","r.created_by_id","r.branch_id","r.business_function");
-        return jdbc.queryForList("""
+        return timedQuery("overview.controls","""
             SELECT c.id,c.control_type,c.control_mechanism,c.control_assessment_frequency,
                 c.primary_responsible_id,c.last_control_assessment_date,
                 JSON_UNQUOTE(JSON_EXTRACT(e.evaluation_values,'$.control_effectiveness_percentage')) AS control_effectiveness_percent,
@@ -185,7 +189,7 @@ public class DashboardOverviewRepository {
 
     public List<Map<String,Object>> assignedApprovals(ChartScope scope, LocalDate start, LocalDate end) {
         if(scope.userId()==null)return List.of();
-        return jdbc.queryForList("""
+        return timedQuery("overview.assignedApprovals","""
             SELECT a.id,a.source_module,a.source_record_id,a.record_name,a.status,a.due_at,a.company_id,
                 a.created_at
             FROM approval a WHERE a.deleted=false AND a.organization_id=:org AND a.approver_id=:user
@@ -202,7 +206,7 @@ public class DashboardOverviewRepository {
             .addValue("start",period.start().toString()).addValue("end",period.end().toString());
         f.params().addValue("frequency",frequency.name());
         String columns=String.join(",",period.columns(frequency).stream().map(c->"k."+c).toList());
-        return jdbc.queryForList("SELECT k.id,k.risk_id,k.key_risk_indicator_kri AS indicator,k.types_of_key_risk_indicator_kri AS source,"
+        return timedQuery("overview.kriEvaluations","SELECT k.id,k.risk_id,k.key_risk_indicator_kri AS indicator,k.types_of_key_risk_indicator_kri AS source,"
             +"k.unit_of_measurement AS uom,k.target_value AS threshold,k.actual_value AS current_value,"
             +"k.risk_tolerance_range_min_value,k.risk_tolerance_range_max_value,k.thresholds,k.status,"
             +"k.risk_tolerance_status AS tolerance_status,k.kri_appetite_status,k.reporting_frequency,"
@@ -223,7 +227,7 @@ public class DashboardOverviewRepository {
         var f=charts.filter(scope,"k.organization_id","k.company_id","k.created_by_id","u.branch_id","k.business_function");
         f.params().addValue("year",period.year()).addValue("yearType",period.yearType().name())
             .addValue("start",period.start().toString()).addValue("end",period.end().toString());
-        return jdbc.queryForList("""
+        return timedQuery("overview.kpiEvaluations","""
             SELECT k.id,k.key_performance_indicator AS indicator,k.types_of_kpi AS source,k.business_function,d.name AS function_name,
                 k.level_of_measurement_level AS uom,k.target_value AS threshold,k.actual_value AS current_value,
                 k.q1,k.q2,k.q3,k.q4,k.kra_rating,k.status,k.performance_tolerance_min_value,
@@ -239,7 +243,7 @@ public class DashboardOverviewRepository {
     }
 
     public List<Map<String,Object>> dynamicCategories(ChartScope scope) {
-        return jdbc.queryForList("""
+        return timedQuery("overview.dynamicCategories","""
             SELECT DISTINCT c.id,c.category_name AS display_label
             FROM category c JOIN organization_module om ON om.category_id=c.id
             WHERE c.deleted=false AND om.deleted=false AND om.org_id=:org
@@ -253,7 +257,7 @@ public class DashboardOverviewRepository {
     /** Company/organization escalation configuration; risk rows are joined in service after scope filtering. */
     public List<Map<String,Object>> escalationConfigurations(ChartScope scope) {
         if(scope.creatorId()!=null)return List.of();
-        return jdbc.queryForList("""
+        return timedQuery("overview.escalationConfigurations","""
             SELECT e.id,e.priority,e.escalation_required,e.description,e.action,e.status,
                 COALESCE(NULLIF(TRIM(CONCAT_WS(' ',pd.first_name,pd.last_name)),''),pu.email,
                     e.assigned_to_primary_responsible) AS primary_responsible
@@ -266,5 +270,14 @@ public class DashboardOverviewRepository {
                 AND (:company IS NULL OR e.company_id=:company)
             ORDER BY e.priority,e.id
             """,new MapSqlParameterSource("org",scope.organizationId()).addValue("company",scope.companyId()));
+    }
+
+    private List<Map<String,Object>> timedQuery(String name,String sql,MapSqlParameterSource params) {
+        long started=System.nanoTime();
+        List<Map<String,Object>> rows=jdbc.queryForList(sql,params);
+        long elapsedMillis=(System.nanoTime()-started)/1_000_000;
+        if(elapsedMillis>=SLOW_QUERY_MILLIS)log.warn("Slow ERM dashboard query {} took {} ms and returned {} rows",
+            name,elapsedMillis,rows.size());
+        return rows;
     }
 }

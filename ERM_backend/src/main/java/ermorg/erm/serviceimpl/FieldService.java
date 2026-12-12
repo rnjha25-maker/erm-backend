@@ -1,6 +1,7 @@
 package ermorg.erm.serviceimpl;
 
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -70,6 +71,9 @@ public class FieldService implements IFieldService {
                 .filter(field -> !Boolean.TRUE.equals(field.getDeleted()))
                 .map(CustomFieldResponse::new)
                 .collect(Collectors.toList());
+        fields.sort(Comparator.comparing(CustomFieldResponse::getFieldOrder,
+                Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(CustomFieldResponse::getId, Comparator.nullsLast(Comparator.naturalOrder())));
         enrichWithOptions(fields, category.getMappedWithTable());
         response.setFields(fields);
         return response;
@@ -124,9 +128,8 @@ public class FieldService implements IFieldService {
     }
 
     /**
-     * Batch-loads dropdown options for all DROPDOWN/MULTI_SELECT fields in one query
-     * per unique system-field name, then enriches each response.
-     * No N+1 — one query per distinct field name that has options.
+     * Batch-loads dropdown options for all DROPDOWN/MULTI_SELECT fields in one query,
+     * then enriches each response.
      */
     private void enrichWithOptions(List<CustomFieldResponse> responses, String tableName) {
         // Collect distinct system field names that are dropdown type
@@ -141,12 +144,10 @@ public class FieldService implements IFieldService {
             return;
         }
 
-        // Build a map: systemFieldName -> List<FieldOption>
-        Map<String, List<FieldOption>> optionsByField = dropdownFieldNames.stream()
-                .collect(Collectors.toMap(
-                        name -> name,
-                        name -> fieldOptionRepository.findActiveByFieldNameAndTable(name, tableName)
-                ));
+        // Load all dropdown options in one query instead of one query per field.
+        Map<String, List<FieldOption>> optionsByField = fieldOptionRepository
+                .findActiveByFieldNamesAndTable(dropdownFieldNames, tableName).stream()
+                .collect(Collectors.groupingBy(option -> option.getSystemField().getField()));
 
         // Enrich each response
         responses.forEach(r -> {

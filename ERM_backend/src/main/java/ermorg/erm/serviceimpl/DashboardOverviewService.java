@@ -281,7 +281,8 @@ public class DashboardOverviewService {
         result.setCategoryByBand(categoryByBand(normalized));
         result.setRiskByRegisterType(namedCountCuts(normalized,"register_type"));
         result.setRiskByDepartment(counts(normalized,"business_function",List.of()));
-        result.setRiskByStatus(counts(normalized,"normalized_status",List.of("DRAFT","SUBMITTED","UNDER_REVIEW","APPROVED")));
+        result.setRiskByStatus(counts(normalized,"normalized_status",
+            List.of("DRAFT","SUBMITTED","UNDER_REVIEW","APPROVED","REJECTED")));
         result.setTopRisks(topRisks(normalized));
         result.setRiskRatingAppetite(normalized.stream().map(r -> new RatingAppetite(
             ((Number)r.get("id")).longValue(), text(r,"risk_rating"), text(r,"level"), text(r,"appetite"),
@@ -423,6 +424,7 @@ public class DashboardOverviewService {
     }
     private static String dashboardStatus(String value) {
         String normalized=key(value);
+        if(Set.of("REJECT","REJECTED").contains(normalized))return "REJECTED";
         return Set.of("DRAFT","SUBMITTED","UNDER_REVIEW","APPROVED").contains(normalized)?normalized:"UNKNOWN";
     }
     private static List<NamedCount> namedCounts(List<Map<String,Object>> rows) {

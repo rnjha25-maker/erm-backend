@@ -17,8 +17,8 @@ public interface FieldOptionRepository extends JpaRepository<FieldOption, Long> 
      */
     @Query("""
             SELECT fo FROM FieldOption fo
-            JOIN fo.systemField sf
-            JOIN sf.systemTable st
+            JOIN FETCH fo.systemField sf
+            JOIN FETCH sf.systemTable st
             WHERE sf.field    = :fieldName
               AND st.tableName = :tableName
               AND fo.deleted   = false
@@ -28,6 +28,20 @@ public interface FieldOptionRepository extends JpaRepository<FieldOption, Long> 
     List<FieldOption> findActiveByFieldNameAndTable(
             @Param("fieldName")  String fieldName,
             @Param("tableName")  String tableName);
+
+    @Query("""
+            SELECT fo FROM FieldOption fo
+            JOIN FETCH fo.systemField sf
+            JOIN FETCH sf.systemTable st
+            WHERE sf.field IN :fieldNames
+              AND st.tableName = :tableName
+              AND fo.deleted = false
+              AND fo.isActive = true
+            ORDER BY sf.field, fo.displayOrder ASC NULLS LAST, fo.optionLabel ASC
+            """)
+    List<FieldOption> findActiveByFieldNamesAndTable(
+            @Param("fieldNames") List<String> fieldNames,
+            @Param("tableName") String tableName);
 
     /**
      * All active options for a system field by its ID.
