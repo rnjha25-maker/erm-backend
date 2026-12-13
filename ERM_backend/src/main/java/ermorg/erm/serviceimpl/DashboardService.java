@@ -124,7 +124,11 @@ public class DashboardService implements IDashboardService {
 		Date endDate = calculatePeriod.get(1);
 		Long companyId = scope == ErmDashboardAccessScope.ORGANIZATION_WIDE ? null
 				: user.getCompany() == null ? null : user.getCompany().getId();
-		if (scope != ErmDashboardAccessScope.ORGANIZATION_WIDE && companyId == null) {
+		// CREATOR_ONLY users do not need a company association — they query by user id.
+		// Only non-creator, non-org-wide roles actually need a company id.
+		if (scope != ErmDashboardAccessScope.ORGANIZATION_WIDE
+				&& scope != ErmDashboardAccessScope.CREATOR_ONLY
+				&& companyId == null) {
 			throw new ResourceNotFoundException("User company required for dashboard scope.");
 		}
 		if (startDate == null || endDate == null) {
@@ -690,12 +694,20 @@ public class DashboardService implements IDashboardService {
 
 	private static boolean passesMaturityDepartmentScope(List<Long> activeDeptIds, boolean applyBranchDepartmentScope,
 			boolean scopeByDepartment, List<Long> scopeDepartmentIds) {
+		// No scope restriction → all maturity records are visible.
 		if (!applyBranchDepartmentScope) {
 			return true;
 		}
+		// Company-wide maturity records (no specific department) are visible to any
+		// user whose scope includes that company.  Excluding them would hide the
+		// top-level ERM Maturity card for every scoped role that has not been
+		// assigned to every individual department — restoring the pre-regression
+		// behaviour from the original code.
 		if (ErmMaturityGroupingUtil.isCompanyWiseMaturity(activeDeptIds)) {
-			return false;
+			return true;
 		}
+		// Department-specific maturity: visible only when the record's department
+		// overlaps with the caller's assigned departments.
 		return scopeByDepartment && activeDeptIds.stream().anyMatch(scopeDepartmentIds::contains);
 	}
 

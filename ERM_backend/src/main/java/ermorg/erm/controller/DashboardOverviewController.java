@@ -1,5 +1,7 @@
 package ermorg.erm.controller;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.http.ResponseEntity;
 import ermorg.erm.constant.ErmDashboardPeriodType;
@@ -16,6 +18,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 @RequestMapping("/dashboard")
 @Tag(name="ERM dashboard overview",description="Combined UI data contract. Existing dashboard endpoints remain available.")
 public class DashboardOverviewController {
+    private static final Logger log = LoggerFactory.getLogger(DashboardOverviewController.class);
     private final DashboardOverviewService service;
     public DashboardOverviewController(DashboardOverviewService service) {this.service=service;}
     @GetMapping("/overview")
@@ -39,6 +42,7 @@ public class DashboardOverviewController {
     @ExceptionHandler({IllegalArgumentException.class,org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
         org.springframework.web.bind.MissingServletRequestParameterException.class})
     public ResponseEntity<GeneralResponse<Object>> invalid(Exception ex) {
+        log.debug("Dashboard overview rejected invalid parameters: {}", ex.getMessage());
         var response=new GeneralResponse<Object>();response.setStatus(ResponseStatus.FAILED);
         response.setMessage(ex instanceof IllegalArgumentException?ex.getMessage():
             "Invalid overview parameters: year, CALENDAR/FINANCIAL, YEAR/H1/H2/Q1-Q4, MONTHLY/QUARTERLY, KRI/KPI.");

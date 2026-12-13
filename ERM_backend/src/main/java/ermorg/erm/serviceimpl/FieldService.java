@@ -123,6 +123,10 @@ public class FieldService implements IFieldService {
                 .map(CustomFieldResponse::new)
                 .collect(Collectors.toList());
 
+        responses.sort(Comparator.comparing(CustomFieldResponse::getFieldOrder,
+                Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(CustomFieldResponse::getId, Comparator.nullsLast(Comparator.naturalOrder())));
+
         enrichWithOptions(responses, tableName);
         return responses;
     }

@@ -14,11 +14,18 @@ import ermorg.erm.dashboard.ChartScope;
 @Repository
 public class DashboardOverviewRepository {
     private static final Logger log = LoggerFactory.getLogger(DashboardOverviewRepository.class);
-    private static final long SLOW_QUERY_MILLIS = 1_000;
+    /**
+     * Log a WARN when any single dashboard query exceeds this threshold.
+     * Defaults to 3 000 ms — slow enough to avoid noise on cold QA connections
+     * while still surfacing real regressions.  Override with
+     * erm.dashboard.slow-query-millis in application properties.
+     */
+    private final long slowQueryMillis;
     private final NamedParameterJdbcTemplate jdbc;
     private final DashboardChartRepository charts;
-    public DashboardOverviewRepository(NamedParameterJdbcTemplate jdbc, DashboardChartRepository charts) {
-        this.jdbc=jdbc; this.charts=charts;
+    public DashboardOverviewRepository(NamedParameterJdbcTemplate jdbc, DashboardChartRepository charts,
+            @org.springframework.beans.factory.annotation.Value("${erm.dashboard.slow-query-millis:3000}") long slowQueryMillis) {
+        this.jdbc=jdbc; this.charts=charts; this.slowQueryMillis=slowQueryMillis;
     }
     public List<Map<String,Object>> risks(ChartScope scope, LocalDate start, LocalDate end) {
         var f=charts.filter(scope,"r.organization_id","r.company_id","r.created_by_id","r.branch_id","r.business_function");
@@ -31,25 +38,41 @@ public class DashboardOverviewRepository {
             "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(e.evaluation_values,'$."+s+"')),'null') AS "+s).toList());
         String query="""
             WITH scoped AS (
+                -- The distinct approval keys keep this lookup one-to-one with risk rows even when
+                -- an approver has multiple pending/history records for the same risk.
                 SELECT r.id,r.organization_id,r.company_id,r.created_by_id,r.created_at risk_created_at,
                     r.risk_title,r.risk_category,r.risk_source,r.risk_status,r.risk_appetite_status,
                     r.risk_acceptance_level AS baseline_acceptance_level,r.risk_register_type,
                     r.branch_id,r.business_function,r.owner_id
-                FROM risk r WHERE r.deleted=false AND r.created_at<:end
+                FROM risk r
+                LEFT JOIN (
+                    SELECT organization_id,approver_id,source_record_id,1 AS draft_match
+                    FROM approval
+                    WHERE organization_id=:org AND approver_id=:viewer AND deleted=false
+                        AND REGEXP_REPLACE(LOWER(source_module),'[^a-z0-9]','') IN ('risk','riskregister')
+                    GROUP BY organization_id,approver_id,source_record_id
+                ) ap_draft ON ap_draft.organization_id=r.organization_id
+                    AND ap_draft.approver_id=:viewer
+                    AND ap_draft.source_record_id=CAST(r.id AS CHAR)
+                WHERE r.deleted=false AND r.created_at<:end
             """+f.sql()+"""
                 AND (UPPER(COALESCE(r.risk_status,''))<>'DRAFT'
                     OR (:viewer IS NOT NULL AND r.created_by_id=:viewer)
-                    OR (:viewer IS NOT NULL AND EXISTS (SELECT 1 FROM approval ap
-                        WHERE ap.deleted=false AND ap.organization_id=r.organization_id
-                            AND ap.approver_id=:viewer
-                            AND ap.source_record_id=CAST(r.id AS CHAR)
-                            AND REGEXP_REPLACE(LOWER(ap.source_module),'[^a-z0-9]','') IN ('risk','riskregister'))))
+                    OR (:viewer IS NOT NULL AND ap_draft.draft_match IS NOT NULL))
             ), assessments AS (
-                SELECT a.*, ROW_NUMBER() OVER(PARTITION BY a.risk_id ORDER BY
-                    COALESCE(a.last_evaluation_date,DATE(a.created_at)) DESC,a.created_at DESC,a.id DESC) rn
-                FROM risk_assessment a JOIN scoped r ON r.id=a.risk_id
-                    AND a.organization_id=r.organization_id AND a.company_id=r.company_id
-                WHERE a.deleted=false AND COALESCE(a.last_evaluation_date,DATE(a.created_at))<:end
+                -- Explicit organization and risk predicates support the new access path.
+                -- The COALESCE window ordering may still require a sort; verify with EXPLAIN.
+                SELECT a.id,a.risk_id,a.deleted,a.organization_id,a.company_id,
+                    a.risk_analysis_type,a.likelihood,a.gross_impact_score,a.risk_rating,
+                    a.risk_rating_score,a.velocity,a.risk_priority,a.risk_treatment_strategy,
+                    a.risk_appetite_status,a.yearly_loss_expectancy,a.currency,a.value_unit,
+                    a.last_evaluation_date,a.created_at,
+                    ROW_NUMBER() OVER(PARTITION BY a.risk_id ORDER BY
+                        COALESCE(a.last_evaluation_date,DATE(a.created_at)) DESC,a.created_at DESC,a.id DESC) rn
+                FROM risk_assessment a
+                WHERE a.organization_id=:org AND a.deleted=false
+                    AND COALESCE(a.last_evaluation_date,DATE(a.created_at))<:end
+                    AND EXISTS (SELECT 1 FROM scoped r WHERE r.id=a.risk_id AND r.company_id=a.company_id)
             ), review_candidates AS (
                 SELECT v.risk_id,v.id,COALESCE(v.last_evaluation_date,DATE(v.created_at)) evaluated,v.created_at,0 history_priority,
             """+legacy+"""
@@ -276,7 +299,7 @@ public class DashboardOverviewRepository {
         long started=System.nanoTime();
         List<Map<String,Object>> rows=jdbc.queryForList(sql,params);
         long elapsedMillis=(System.nanoTime()-started)/1_000_000;
-        if(elapsedMillis>=SLOW_QUERY_MILLIS)log.warn("Slow ERM dashboard query {} took {} ms and returned {} rows",
+        if(elapsedMillis>=slowQueryMillis)log.warn("Slow ERM dashboard query {} took {} ms and returned {} rows",
             name,elapsedMillis,rows.size());
         return rows;
     }

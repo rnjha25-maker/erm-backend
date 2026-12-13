@@ -2,7 +2,10 @@ package ermorg.erm.util.mapper;
 
 import java.util.Collections;
 import java.util.Collection;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -58,9 +61,20 @@ public class CustomResponseMapper {
         }
 
         // ✅ filter once (avoid multiple streams)
-        List<CustomFieldResponse> filteredFields = isGrid
+        List<CustomFieldResponse> filteredFields = new ArrayList<>(isGrid
                 ? fields.stream().filter(field -> Boolean.TRUE.equals(field.getShowGridColumn())).toList()
-                : fields;
+                : fields);
+
+        // Grid rows use the Risk Title as their first visible column. Keep the
+        // remaining fields in their configured order; form schemas are unchanged.
+        if (isGrid) {
+            filteredFields.sort(Comparator
+                    .comparing((CustomFieldResponse field) -> !isRiskTitleField(field))
+                    .thenComparing(CustomFieldResponse::getFieldOrder,
+                            Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(CustomFieldResponse::getId,
+                            Comparator.nullsLast(Comparator.naturalOrder())));
+        }
 
         if (filteredFields.isEmpty()) {
             return Collections.emptyList();
@@ -240,5 +254,14 @@ public class CustomResponseMapper {
                 .replaceAll("[^a-z0-9]", "");
 
         return TABLE_TO_MODULE.get(normalized);
+    }
+
+    private static boolean isRiskTitleField(CustomFieldResponse field) {
+        return normalizeFieldName(field.getFieldName()).equals("risktitle")
+                || normalizeFieldName(field.getSystemFieldName()).equals("risktitle");
+    }
+
+    private static String normalizeFieldName(String fieldName) {
+        return fieldName == null ? "" : fieldName.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 }

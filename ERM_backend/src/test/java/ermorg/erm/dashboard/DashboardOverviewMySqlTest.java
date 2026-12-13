@@ -30,7 +30,7 @@ class DashboardOverviewMySqlTest {
             jdbc.execute("CREATE TABLE "+table+" LIKE erm_verification."+table);
         jdbc.execute("CREATE TABLE period_evaluation(id BIGINT,module VARCHAR(20),organization_id BIGINT,company_id BIGINT,risk_id BIGINT,state VARCHAR(20),effective_date DATE,created_at DATETIME,evaluation_values JSON)");
         var named=new NamedParameterJdbcTemplate(source);
-        repository=new DashboardOverviewRepository(named,new DashboardChartRepository(named));
+        repository=new DashboardOverviewRepository(named,new DashboardChartRepository(named),3_000);
         jdbc.update("INSERT INTO risk(id,organization_id,company_id,deleted,created_at,branch_id,business_function,created_by_id,risk_title) VALUES(1,10,20,false,'2025-01-01',40,50,30,'Old risk'),(2,10,21,false,'2026-01-01',41,51,31,'Other company'),(3,11,20,false,'2026-01-01',40,50,30,'Other org'),(4,10,20,true,'2026-01-01',40,50,30,'Deleted'),(5,10,20,false,'2027-01-01',40,50,30,'Future')");
     }
     @AfterEach void close() {

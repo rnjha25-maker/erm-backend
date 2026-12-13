@@ -69,6 +69,46 @@ class CustomResponseMapperTest {
     }
 
     @Test
+    void riskTitleIsFirstVisibleGridColumnAndOtherFieldsKeepConfiguredOrder() throws Exception {
+        IFieldService fieldService = mock(IFieldService.class);
+        GenericFieldMapper genericFieldMapper = mock(GenericFieldMapper.class);
+        IUserService userService = mock(IUserService.class);
+        DepartmentRepository departmentRepository = mock(DepartmentRepository.class);
+        FieldMapperUtils fieldMapperUtils = new FieldMapperUtils(userService, departmentRepository);
+
+        CustomResponseMapper mapper = new CustomResponseMapper();
+        ReflectionTestUtils.setField(mapper, "fieldService", fieldService);
+        ReflectionTestUtils.setField(mapper, "genericFieldMapper", genericFieldMapper);
+        ReflectionTestUtils.setField(mapper, "fieldMapperUtils", fieldMapperUtils);
+
+        CustomFieldResponse department = new CustomFieldResponse();
+        department.setId(10L);
+        department.setFieldName("Department");
+        department.setFieldType("Input Field");
+        department.setSystemFieldName("department");
+        department.setFieldOrder(1);
+        department.setShowGridColumn(true);
+
+        CustomFieldResponse riskTitle = new CustomFieldResponse();
+        riskTitle.setId(11L);
+        riskTitle.setFieldName("Risk Title");
+        riskTitle.setFieldType("Input Field");
+        riskTitle.setSystemFieldName("riskTitle");
+        riskTitle.setFieldOrder(8);
+        riskTitle.setShowGridColumn(true);
+
+        when(fieldService.getCustomFieldResponse(1L, "risk")).thenReturn(List.of(department, riskTitle));
+        when(genericFieldMapper.hasStrategy(any())).thenReturn(true);
+        when(genericFieldMapper.mapFields(any(), any(), any()))
+                .thenReturn(Map.of("department", "Finance", "riskTitle", "Liquidity risk"));
+
+        List<CustomResponse> responses = mapper.map("risk", 1L, new Object(), true);
+
+        assertThat(responses).extracting(CustomResponse::getFieldName)
+                .containsExactly("Risk Title", "Department");
+    }
+
+    @Test
     void shouldResolveDatabaseStyleSystemFieldForTableWithoutRegisteredStrategy() throws Exception {
         IFieldService fieldService = mock(IFieldService.class);
         IUserService userService = mock(IUserService.class);
