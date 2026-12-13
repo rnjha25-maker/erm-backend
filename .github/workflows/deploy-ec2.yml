@@ -72,7 +72,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./Dockerfile
+          file: ./Dockerfile.ci
           build-args: MODULE_PATH=discovery-server
           push: true
           tags: ${{ secrets.DOCKER_HUB_USERNAME }}/erm-discovery-server:${{ needs.validate.outputs.image_tag }}
@@ -81,7 +81,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./Dockerfile
+          file: ./Dockerfile.ci
           build-args: MODULE_PATH=erm-api-gateway
           push: true
           tags: ${{ secrets.DOCKER_HUB_USERNAME }}/erm-api-gateway:${{ needs.validate.outputs.image_tag }}
@@ -90,7 +90,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./Dockerfile
+          file: ./Dockerfile.ci
           build-args: MODULE_PATH=ERM_backend
           push: true
           tags: ${{ secrets.DOCKER_HUB_USERNAME }}/erm-backend:${{ needs.validate.outputs.image_tag }}
@@ -99,7 +99,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./Dockerfile
+          file: ./Dockerfile.ci
           build-args: MODULE_PATH=command/erm-command-organization
           push: true
           tags: ${{ secrets.DOCKER_HUB_USERNAME }}/erm-command-organization:${{ needs.validate.outputs.image_tag }}
@@ -108,7 +108,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./Dockerfile
+          file: ./Dockerfile.ci
           build-args: MODULE_PATH=command/org-setup-command
           push: true
           tags: ${{ secrets.DOCKER_HUB_USERNAME }}/erm-org-setup-command:${{ needs.validate.outputs.image_tag }}
@@ -117,7 +117,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./Dockerfile
+          file: ./Dockerfile.ci
           build-args: MODULE_PATH=command/user-command
           push: true
           tags: ${{ secrets.DOCKER_HUB_USERNAME }}/erm-user-setup:${{ needs.validate.outputs.image_tag }}
@@ -126,7 +126,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./Dockerfile
+          file: ./Dockerfile.ci
           build-args: MODULE_PATH=command/storage
           push: true
           tags: ${{ secrets.DOCKER_HUB_USERNAME }}/erm-storage:${{ needs.validate.outputs.image_tag }}
@@ -135,7 +135,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./Dockerfile
+          file: ./Dockerfile.ci
           build-args: MODULE_PATH=query/erm-query-organization
           push: true
           tags: ${{ secrets.DOCKER_HUB_USERNAME }}/erm-query-organization:${{ needs.validate.outputs.image_tag }}
@@ -144,7 +144,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./Dockerfile
+          file: ./Dockerfile.ci
           build-args: MODULE_PATH=query/user-query
           push: true
           tags: ${{ secrets.DOCKER_HUB_USERNAME }}/erm-user-query:${{ needs.validate.outputs.image_tag }}

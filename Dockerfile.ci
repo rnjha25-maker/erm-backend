@@ -1,0 +1,29 @@
+FROM eclipse-temurin:17-jdk AS artifact
+
+ARG MODULE_PATH
+
+RUN test -n "${MODULE_PATH}"
+
+COPY ${MODULE_PATH}/target/ /tmp/module-target/
+
+RUN set -eu; \
+    set -- /tmp/module-target/*-exec.jar; \
+    if [ ! -f "$1" ]; then \
+        set -- /tmp/module-target/*.jar; \
+    fi; \
+    if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then \
+        echo "Expected exactly one executable JAR for ${MODULE_PATH}" >&2; exit 1; \
+    fi; \
+    cp "$1" /tmp/app.jar; \
+    mkdir -p /tmp/jar-manifest; \
+    cd /tmp/jar-manifest; \
+    jar xf /tmp/app.jar META-INF/MANIFEST.MF; \
+    grep -q '^Main-Class: ' META-INF/MANIFEST.MF
+
+FROM eclipse-temurin:17-jre
+
+WORKDIR /app
+
+COPY --from=artifact /tmp/app.jar /app/app.jar
+
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
