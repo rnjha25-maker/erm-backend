@@ -206,15 +206,15 @@ public class DashboardOverviewService {
             row.put("level",level(rating));
             row.put("category",category(row.get("risk_category")));
             row.put("source",key(text(row,"risk_source")));
-            var priority=ErmDashboardValueNormalizer.priorityBucket(text(row,"risk_priority"));
+            var priority=ErmDashboardValueNormalizer.resolvePriority(text(row,"risk_priority"), row.get("residual_risk_rating_criteria"), row.get("risk_rating_score"));
             row.put("priority",priority==null?"UNKNOWN":priority.name());
             row.put("strategy",key(text(row,"risk_treatment_strategy")));
             row.put("analysis",key(text(row,"risk_analysis_type")));
-            row.put("appetite",appetite(first(row,"risk_appetite_status","assessment_appetite","baseline_appetite")));
+            row.put("appetite",firstAppetite(row,"risk_appetite_status","assessment_appetite","baseline_appetite"));
             String acceptance=first(row,"risk_acceptance_level","baseline_acceptance_level");
             row.put("acceptance_level",acceptance==null?null:key(acceptance));
             row.put("register_type",key(text(row,"risk_register_type")));
-            row.put("lifecycle",lifecycle(first(row,"risk_treatment_status","risk_status")));
+            row.put("lifecycle",firstLifecycle(row,"risk_treatment_status","risk_status"));
             row.put("normalized_status",dashboardStatus(text(row,"risk_status")));
             String impact=first(row,"revise_impact_score","gross_impact_score");
             var impactBucket=ErmDashboardValueNormalizer.impactBucket(impact);
@@ -536,12 +536,35 @@ public class DashboardOverviewService {
     static String appetite(String value) {
         String k=key(value);
         if(Set.of("WITHIN","WITHIN_APPETITE","WITHIN_RISK_APPETITE").contains(k))return "WITHIN";
-        if(Set.of("APPETITE_BREACHED","APPETITE_BREACHED_BUT_WITHIN_TOLERANCE","RISK_APPETITE_BREACHED_BUT_WITHIN_TOLERANCE").contains(k))return "APPETITE_BREACHED";
+        if(Set.of("APPETITE_BREACHED","APPETITE_BREACHED_BUT_WITHIN_TOLERANCE","RISK_APPETITE_BREACHED_BUT_WITHIN_TOLERANCE","RISK_APPETITE_BREACHED_BUT_WITHIN_RISK_TOLERANCE","APPETITE_BREACHED_BUT_WITHIN_RISK_TOLERANCE").contains(k))return "APPETITE_BREACHED";
         if(Set.of("TOLERANCE_BREACHED","RISK_TOLERANCE_BREACHED").contains(k))return "TOLERANCE_BREACHED";
         return "UNKNOWN";
     }
+    private static String firstAppetite(Map<String,Object> row,String... fields) {
+        String storedLabel=null;
+        for(String field:fields) {
+            String raw=text(row,field);
+            String value=appetite(raw);
+            if(!"UNKNOWN".equals(value))return value;
+            if(storedLabel==null && raw!=null && !raw.isBlank() && !Set.of("UNKNOWN","UNASSESSED","N_A").contains(key(raw)))
+                storedLabel=key(raw);
+        }
+        return storedLabel==null?"UNKNOWN":storedLabel;
+    }
+    private static String firstLifecycle(Map<String,Object> row,String... fields) {
+        for(String field:fields) {
+            String value=lifecycle(text(row,field));
+            if(!"UNKNOWN".equals(value))return value;
+        }
+        return "UNKNOWN";
+    }
     private static String lifecycle(String value) {
-        String k=key(value);return Set.of("OPEN","IN_PROGRESS","CLOSED").contains(k)?k:"UNKNOWN";
+        return switch(key(value)) {
+            case "OPEN", "NOT_STARTED" -> "OPEN";
+            case "IN_PROGRESS", "ON_GOING", "ONGOING", "PARTIALLY_CLOSED" -> "IN_PROGRESS";
+            case "CLOSED", "PERMANENTLY_CLOSED", "COMPLETED" -> "CLOSED";
+            default -> "UNKNOWN";
+        };
     }
     private static String level(String value) {
         var bucket=ErmRiskLevelBucket.forValue(value);return bucket==null?"UNKNOWN":bucket==ErmRiskLevelBucket.MODERATE?"MEDIUM":bucket.name();

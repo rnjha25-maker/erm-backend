@@ -140,7 +140,8 @@ public class ErmDashboardV2Service {
 		for (Risk risk : risks) {
 			for (RiskAssessment assessment : activeAssessments(risk)) {
 				ErmRiskPriorityBucket bucket = ErmDashboardValueNormalizer
-						.priorityBucket(assessment.getRiskPriority());
+						.resolvePriority(assessment.getRiskPriority(), assessment.getResidualRiskRatingCriteria(),
+								assessment.getRiskRatingScore());
 				if (bucket != null) {
 					counts.merge(bucket, 1L, Long::sum);
 				}

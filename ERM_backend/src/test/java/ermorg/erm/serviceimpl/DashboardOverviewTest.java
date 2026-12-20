@@ -52,6 +52,41 @@ class DashboardOverviewTest {
         assertThat(response.getFinancialExposureByRisk().get(0).annualLossExpectancy()).isNull();
         assertThat(response.getRiskRegister().get(0).rating()).isEqualTo("LOW");
     }
+    @Test void matchesFormAppetiteAndUsesAssessmentPriorityFallbacks() {
+        var one=risk(1,"4","Within Risk Appetite");
+        one.put("risk_appetite_status","Risk Appetite Breached but within Risk Tolerance");
+        one.put("risk_priority",null);
+        one.put("residual_risk_rating_criteria",4);
+        one.put("risk_treatment_status","In Progress");
+        var two=risk(2,"3","Within Risk Appetite");
+        two.put("risk_appetite_status","Unknown");
+        two.put("risk_priority","Critical");
+        var response=service.assemble(List.of(one,two),0,20);
+        assertThat(response.getRiskAppetiteStatus()).anySatisfy(c->{
+            assertThat(c.getKey()).isEqualTo("APPETITE_BREACHED");assertThat(c.getCount()).isEqualTo(1);
+        });
+        assertThat(response.getWithinRiskAppetite()).isEqualTo(1);
+        assertThat(response.getRiskSummaryPriorityBased()).anySatisfy(c->{
+            assertThat(c.getKey()).isEqualTo("HIGH");assertThat(c.getCount()).isEqualTo(1);
+        });
+        assertThat(response.getRiskSummaryPriorityBased()).anySatisfy(c->{
+            assertThat(c.getKey()).isEqualTo("VERY_HIGH");assertThat(c.getCount()).isEqualTo(1);
+        });
+        assertThat(response.getRatingWiseStatus()).anySatisfy(c->{
+            assertThat(c.label()).isEqualTo("High");assertThat(c.inProgress()).isEqualTo(1);
+        });
+    }
+    @Test void recognizesTreatmentLifecycleLabelsFromTheForm() {
+        var ongoing=risk(1,"4","Within Risk Appetite");
+        ongoing.put("risk_treatment_status","On Going");
+        var closed=risk(2,"4","Within Risk Appetite");
+        closed.put("risk_treatment_status","Permanently Closed");
+        var high=service.assemble(List.of(ongoing,closed),0,20).getRatingWiseStatus().stream()
+            .filter(s->s.label().equals("High")).findFirst().orElseThrow();
+        assertThat(high.inProgress()).isEqualTo(1);
+        assertThat(high.closed()).isEqualTo(1);
+        assertThat(high.unknown()).isZero();
+    }
     @Test void financialAndHalfYearBoundsAreCorrect() {
         var h2=DashboardOverviewService.window(2026,ChartPeriod.YearType.FINANCIAL,ErmDashboardPeriodType.H2);
         assertThat(h2.start()).hasToString("2026-10-01");assertThat(h2.end()).hasToString("2027-04-01");

@@ -64,7 +64,7 @@ public class DashboardOverviewRepository {
                 -- The COALESCE window ordering may still require a sort; verify with EXPLAIN.
                 SELECT a.id,a.risk_id,a.deleted,a.organization_id,a.company_id,
                     a.risk_analysis_type,a.likelihood,a.gross_impact_score,a.risk_rating,
-                    a.risk_rating_score,a.velocity,a.risk_priority,a.risk_treatment_strategy,
+                    a.risk_rating_score,a.residual_risk_rating_criteria,a.velocity,a.risk_priority,a.risk_treatment_strategy,
                     a.risk_appetite_status,a.yearly_loss_expectancy,a.currency,a.value_unit,
                     a.last_evaluation_date,a.created_at,
                     ROW_NUMBER() OVER(PARTITION BY a.risk_id ORDER BY
@@ -97,6 +97,7 @@ public class DashboardOverviewRepository {
                 CASE WHEN u.organization_id=r.organization_id OR ud.organization_id=r.organization_id
                     THEN COALESCE(NULLIF(TRIM(CONCAT_WS(' ',ud.first_name,ud.last_name)),''),u.email) END owner_name,
                 a.id assessment_id,a.risk_analysis_type,a.likelihood,a.gross_impact_score,a.risk_rating,a.risk_rating_score,
+                a.residual_risk_rating_criteria,
                 a.velocity,a.risk_priority,a.risk_treatment_strategy,a.risk_appetite_status assessment_appetite,
                 a.yearly_loss_expectancy,a.currency assessment_currency,a.value_unit assessment_value_unit,
                 v.id review_id,

@@ -55,6 +55,36 @@ public final class ErmDashboardValueNormalizer {
 		return ErmRiskPriorityBucket.forValue(riskPriority);
 	}
 
+	/** Match the assessment form's priority labels and score bands when the label is missing. */
+	public static ErmRiskPriorityBucket resolvePriority(String priority, Object criteria, Object score) {
+		ErmRiskPriorityBucket bucket = priorityBucket(priority);
+		if (bucket != null) return bucket;
+		if ("CRITICAL".equals(normalize(priority))) return ErmRiskPriorityBucket.VERY_HIGH;
+		if (criteria != null) {
+			switch (criteria.toString().trim()) {
+			case "1": return ErmRiskPriorityBucket.VERY_LOW;
+			case "2": return ErmRiskPriorityBucket.LOW;
+			case "3": return ErmRiskPriorityBucket.MODERATE;
+			case "4": return ErmRiskPriorityBucket.HIGH;
+			case "5": return ErmRiskPriorityBucket.VERY_HIGH;
+			default: break;
+			}
+		}
+		if (score != null) {
+			try {
+				double value = Double.parseDouble(score.toString().trim());
+				if (Double.isFinite(value) && value > 0) {
+					if (value <= 50) return ErmRiskPriorityBucket.VERY_LOW;
+					if (value <= 100) return ErmRiskPriorityBucket.LOW;
+					if (value <= 150) return ErmRiskPriorityBucket.MODERATE;
+					if (value <= 200) return ErmRiskPriorityBucket.HIGH;
+					return ErmRiskPriorityBucket.VERY_HIGH;
+				}
+			} catch (NumberFormatException ignored) { }
+		}
+		return null;
+	}
+
 	/**
 	 * Collapses casing and spacing variants of a rating into one bucket key, so "High", "HIGH" and
 	 * "high" all become "HIGH". Returns null for blank and unassessed values.
