@@ -41,19 +41,19 @@ public class RiskResponseTreatment extends BaseModel {
 	@Column(name = "control_presence")
 	private String controlPresence;
 
-	@Column(name = "control_description")
+	@Column(name = "control_description", columnDefinition = "TEXT")
 	private String controlDescription;
 
-	@Column(name = "control_gaps_identified")
+	@Column(name = "control_gaps_identified", columnDefinition = "TEXT")
 	private String controlGapsIdentified;
 
-	@Column(name = "recommended_control")
+	@Column(name = "recommended_control", columnDefinition = "TEXT")
 	private String recommendedControl;
 
-	@Column(name = "management_action_plan")
+	@Column(name = "management_action_plan", columnDefinition = "TEXT")
 	private String managementActionPlan;
 
-	@Column(name = "contingency_plans")
+	@Column(name = "contingency_plans", columnDefinition = "TEXT")
 	private String contingencyPlans;
 
 	@Column(name = "control_effectiveness_percentage")
@@ -78,7 +78,7 @@ public class RiskResponseTreatment extends BaseModel {
 	@Column(name = "evidence_require")
 	private String evidenceRequire;
 
-	@Column(name = "supporting_evidence_artifacts_description")
+	@Column(name = "supporting_evidence_artifacts_description", columnDefinition = "TEXT")
 	private String supportingEvidence;
 
 	@Column(name = "supporting_evidence_document", length = 36, columnDefinition = "CHAR(36)")
