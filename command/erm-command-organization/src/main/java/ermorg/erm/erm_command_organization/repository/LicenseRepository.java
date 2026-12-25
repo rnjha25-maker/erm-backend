@@ -14,5 +14,8 @@ public interface LicenseRepository extends JpaRepository<License, Long> {
 
 	Optional<License> findByOrganizationIdAndStatusIn(Long organizationId, List<LicenseStatus> statuses);
 
+	Optional<License> findFirstByOrganizationIdAndStatusInOrderByIdDesc(Long organizationId,
+			List<LicenseStatus> statuses);
+
 	List<License> findByOrganizationIdOrderByEndDateDesc(Long orgId);
 }

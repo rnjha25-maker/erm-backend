@@ -20,3 +20,8 @@ approval:
 erm:
   command-organization:
     service-id: ERM-COMMAND-ORGANIZATION
+  dashboard:
+    # Warn in logs when any single dashboard SQL query exceeds this duration.
+    # Raise in production if cold-connection noise is too frequent; lower to
+    # detect regressions in CI.  Default: 3000 ms.
+    slow-query-millis: 3000

@@ -1,6 +1,7 @@
 package ermorg.erm.dto.response;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 import ermorg.erm.model.Category;
@@ -22,6 +23,8 @@ public class CategoryListResponse {
 		this.fieldCount = category.getFields().size();
 		this.mappedWithTable = category.getMappedWithTable();
 		category.getFields().forEach(field -> this.fields.add(new CustomFieldResponse(field)));
-		fields.sort((o1, o2) -> o1.getFieldOrder().compareTo(o2.getFieldOrder()));
+		fields.sort(Comparator.comparing(CustomFieldResponse::getFieldOrder,
+				Comparator.nullsLast(Comparator.naturalOrder()))
+			.thenComparing(CustomFieldResponse::getId, Comparator.nullsLast(Comparator.naturalOrder())));
 	}
 }

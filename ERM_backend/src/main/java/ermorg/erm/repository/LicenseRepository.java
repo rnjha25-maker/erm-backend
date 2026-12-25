@@ -14,6 +14,8 @@ import ermorg.erm.util.mapper.LicenseStatus;
 @Repository
 public interface LicenseRepository extends JpaRepository<License, Long> {
 
+	Optional<License> findFirstByOrganizationIdAndStatusInOrderByIdDesc(Long organizationId, List<LicenseStatus> statuses);
+
 	Optional<License> findByOrganizationIdAndStatusIn(Long organizationId, List<LicenseStatus> statuses);
 
 	List<License> findByOrganizationIdOrderByEndDateDesc(Long orgId);
